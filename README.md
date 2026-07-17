@@ -1,4 +1,4 @@
-# Orbital — Data Platform Take-Home
+# Orbital — Engineering Take-Home
 
 This is the take-home exercise for **Senior Software Engineer, Data Platform** at
 Orbital.
@@ -9,8 +9,8 @@ Orbital.
 deliverables, and how it's scored.
 
 ```bash
-git clone https://github.com/careerswithorbital/data-platform-takehome
-cd data-platform-takehome
+git clone https://github.com/careerswithorbital/engineering-takehome
+cd engineering-takehome
 python candidate/provider/server.py        # the mock provider, no dependencies
 curl "http://127.0.0.1:8080/v1/enrich?domain=acme-corp.com"
 ```
