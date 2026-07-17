@@ -1,0 +1,5 @@
+build/
+*.zip
+__pycache__/
+.DS_Store
+.leak-phrases
