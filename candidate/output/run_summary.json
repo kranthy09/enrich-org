@@ -1,0 +1,19 @@
+{
+  "run_id": "90cc652cfeff5f00",
+  "started_at": "2026-07-22T20:59:34.642571+00:00",
+  "finished_at": "2026-07-22T21:00:24.551602+00:00",
+  "total": 60,
+  "valid": 30,
+  "flagged": 23,
+  "rejected": 6,
+  "failed": 1,
+  "reason_breakdown": {
+    "low_confidence": 17,
+    "ok": 30,
+    "schema_drift": 6,
+    "timeout": 1,
+    "not_found": 2,
+    "bad_input": 3,
+    "echo_mismatch": 1
+  }
+}
