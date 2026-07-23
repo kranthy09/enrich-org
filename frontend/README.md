@@ -55,9 +55,17 @@ npx openapi-typescript /tmp/openapi.json -o src/api/types.gen.ts
   flat 30% placeholder.
 - Filters on Run Detail and Logs live in the URL (`?outcome=&reason=`), which
   is what makes a Metrics reason-code row a real link to a pre-filtered Logs
-  view rather than a client-side-only filter.
+  view rather than a client-side-only filter. Run Detail's page number lives
+  in the URL too (`?page=`), reset whenever a filter changes.
 - No horizontal body scroll: `overflow-x: hidden` on `html`/`body`; wide
   tables scroll in their own `.table-scroll` container instead.
+- **Run Detail rows expand** (`DomainDetailPanel.tsx`) into three things the
+  table has no room for: the full `CompanyRecord` (the table only ever shows
+  `confidence`), the raw provider response on demand
+  (`GET .../domains/{id}/raw`), and a step-by-step trace of what L1, L2, and
+  L3 each decided (`PipelineTrace.tsx`, backed by `GET .../domains/{id}/trace`).
+  Both the raw and trace panels are lazy — fetched only when a user actually
+  opens them, not for every row up front.
 
 ## FE↔BE connection gaps found and fixed
 
