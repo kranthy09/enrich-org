@@ -103,9 +103,16 @@ don't.
 
 ## What I deliberately did not do
 
-- No FastAPI/React layers — out of scope per the take-home and per
-  `docs/blueprints/README.md`'s explicit phasing; Phase 0 is the single-
-  process slice.
+- **No FastAPI/React layers in this submission** — out of scope per the
+  take-home's own instructions ("don't build a distributed system... we are
+  not looking for a framework") and per `docs/blueprints/README.md`'s
+  explicit phasing; Phase 0 (this directory) is the single-process slice
+  that's actually being submitted. I did go on to build the Phase 1 API and
+  Phase 2 control room as a separate exploration — they live in this repo's
+  `backend/`/`frontend/`, not here, and deliberately aren't part of this
+  submission's contents or its zip manifest. That's a boundary I kept on
+  purpose, not an oversight: the scoring rubric weights implementation at
+  15% precisely so that more code isn't mistaken for a better answer.
 - No Redis-backed shared rate limiter or Postgres-backed checkpoint store —
   correct for a fleet of workers, meaningless for one process enriching 60
   domains. Kept the module boundaries (`ratelimit/`, `storage/`) isolated

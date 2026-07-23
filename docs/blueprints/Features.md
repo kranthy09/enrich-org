@@ -80,12 +80,18 @@ The frontend is **read-only over the API** — it never touches the provider or 
 Reruns are triggered *through* the API, never around it.
 
 - **Runs view.** Is the hourly run healthy? Progress bar + the four outcome counts per run.
-- **Run detail.** Per-domain table, filterable by outcome and reason; each row links to its logs.
-- **Health view.** "Our fault vs. the provider's fault," fast — breaker state, provider p99, queue depth.
+- **Run detail.** Per-domain table, filterable by outcome and reason (as URL query params, so
+  the filter is a shareable link, not just client-side state).
+- **Health view.** "Our fault vs. the provider's fault," fast — provider reachability, breaker
+  state, queue depth, rate-budget headroom. (Provider latency percentiles are a metrics/alerting
+  concern — see `OPERATIONS.md`'s `provider_latency_ms` — not part of the live `/health` contract
+  itself, which is a point-in-time snapshot, not a time series.)
 - **Logs view.** Live tail via SSE; filter by domain, level, reason code — the debugging surface.
 - **Metrics view (the point of the frontend).** *Of everything we captured, what did we trust, flag,
   and throw away — and why.* Reject-rate trend with a tripwire band, because two green-lit jobs can
-  still hide "half the customer's data is missing."
+  still hide "half the customer's data is missing." Each reason-code row links straight through to
+  the Logs view pre-filtered to that reason — this is the concrete deep-link, not the per-domain
+  table (see Run detail, above).
 
 ---
 
