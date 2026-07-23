@@ -39,6 +39,8 @@ curl -X POST http://127.0.0.1:8000/runs -H 'Content-Type: application/json' -d '
 curl http://127.0.0.1:8000/runs                       # list runs
 curl http://127.0.0.1:8000/runs/<run_id>               # live summary
 curl "http://127.0.0.1:8000/runs/<run_id>/domains?outcome=rejected"
+curl http://127.0.0.1:8000/runs/<run_id>/domains/<customer_id>/raw    # verbatim provider body
+curl http://127.0.0.1:8000/runs/<run_id>/domains/<customer_id>/trace  # what L1/L2/L3 each decided
 curl http://127.0.0.1:8000/metrics/<run_id>
 curl http://127.0.0.1:8000/health
 curl -N http://127.0.0.1:8000/runs/<run_id>/logs        # SSE, tails a live run
@@ -47,6 +49,23 @@ curl -N http://127.0.0.1:8000/runs/<run_id>/logs        # SSE, tails a live run
 `POST /runs` also accepts `{"domains": ["a.com", "b.com"]}` for an ad-hoc
 slice instead of the default CSV. A second `POST /runs` while one is active
 returns `409` — Phase 1 runs one job at a time on purpose.
+
+The `/raw` and `/trace` endpoints exist to close a gap noticed after Phase 2
+shipped: the API returned a full `CompanyRecord` per domain, but nothing in
+the UI showed more than `confidence` from it, and the audit trail (`raw_ref`)
+was a local filesystem path with no HTTP way to read it. `/raw` serves the
+archived body verbatim; `/trace` reconstructs what each layer decided —
+**not from a stored trace** (nothing needed pre-recording): L1
+(`canonicalize`) and L3 (`validate`) are pure functions, so they're just
+re-run live against the already-archived raw body, and L2's status is read
+off that same body's shape (`{"error": "not_found"}` → 404, etc.). One real
+bug this surfaced: a `not_found` row *does* have an archived body (the 404's
+error JSON), and naively re-running `validate()` on it would fabricate a
+trace the real pipeline never produced — the actual runner short-circuits
+before L3 ever sees it. `get_domain_trace` in `app/api/runs.py` gates
+"L3 reached" on the reason code's own layer, not on body presence, with a
+regression test (`test_trace_for_not_found_shows_l2_status_but_l3_never_reached`)
+locking that in.
 
 ## Test
 
