@@ -1,0 +1,158 @@
+"""Per-(run, domain) state in SQLite. This is what makes a crash-and-resume safe:
+the primary key on (run_id, customer_id) means writing a row twice upserts rather
+than duplicates, so re-running a killed job is safe to just re-invoke.
+
+Phase 0 is SQLite; Phase 3 swaps this for Postgres behind the same interface.
+"""
+from __future__ import annotations
+
+import json
+import sqlite3
+from pathlib import Path
+
+from models.enrichment import EnrichmentResult
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS runs (
+  run_id TEXT PRIMARY KEY,
+  started_at TEXT,
+  finished_at TEXT,
+  input_path TEXT,
+  total INTEGER
+);
+CREATE TABLE IF NOT EXISTS results (
+  run_id TEXT,
+  customer_id TEXT,
+  input_domain TEXT,
+  canonical_domain TEXT,
+  outcome TEXT,
+  reason TEXT,
+  attempts INTEGER,
+  record_json TEXT,
+  raw_ref TEXT,
+  updated_at TEXT,
+  PRIMARY KEY (run_id, customer_id)
+);
+CREATE INDEX IF NOT EXISTS idx_results_outcome ON results(run_id, outcome, reason);
+CREATE INDEX IF NOT EXISTS idx_results_canonical ON results(canonical_domain);
+CREATE TABLE IF NOT EXISTS domain_freshness (
+  canonical_domain TEXT PRIMARY KEY,
+  last_enriched_at TEXT,
+  last_outcome TEXT
+);
+"""
+
+
+class CheckpointStore:
+    def __init__(self, db_path: Path) -> None:
+        db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._conn = sqlite3.connect(db_path, isolation_level=None)  # autocommit
+        self._conn.executescript(SCHEMA)
+
+    def close(self) -> None:
+        self._conn.close()
+
+    # -- runs -----------------------------------------------------------------
+
+    def start_run(self, run_id: str, started_at: str, input_path: str, total: int) -> None:
+        self._conn.execute(
+            "INSERT OR IGNORE INTO runs (run_id, started_at, finished_at, input_path, total) "
+            "VALUES (?, ?, NULL, ?, ?)",
+            (run_id, started_at, input_path, total),
+        )
+
+    def finish_run(self, run_id: str, finished_at: str) -> None:
+        self._conn.execute(
+            "UPDATE runs SET finished_at = ? WHERE run_id = ?", (finished_at, run_id)
+        )
+
+    # -- results ----------------------------------------------------------------
+
+    def get_result(self, run_id: str, customer_id: str) -> EnrichmentResult | None:
+        row = self._conn.execute(
+            "SELECT customer_id, input_domain, canonical_domain, outcome, reason, "
+            "attempts, record_json, raw_ref, updated_at FROM results "
+            "WHERE run_id = ? AND customer_id = ?",
+            (run_id, customer_id),
+        ).fetchone()
+        return self._row_to_result(row) if row else None
+
+    def upsert_result(self, run_id: str, result: EnrichmentResult) -> None:
+        record_json = result.record.model_dump_json() if result.record else None
+        self._conn.execute(
+            "INSERT INTO results (run_id, customer_id, input_domain, canonical_domain, "
+            "outcome, reason, attempts, record_json, raw_ref, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(run_id, customer_id) DO UPDATE SET "
+            "input_domain=excluded.input_domain, canonical_domain=excluded.canonical_domain, "
+            "outcome=excluded.outcome, reason=excluded.reason, attempts=excluded.attempts, "
+            "record_json=excluded.record_json, raw_ref=excluded.raw_ref, "
+            "updated_at=excluded.updated_at",
+            (
+                run_id,
+                result.customer_id,
+                result.input_domain,
+                result.canonical_domain,
+                result.outcome.value,
+                result.reason.value,
+                result.attempts,
+                record_json,
+                result.raw_ref,
+                result.updated_at,
+            ),
+        )
+        if result.canonical_domain:
+            self._conn.execute(
+                "INSERT INTO domain_freshness (canonical_domain, last_enriched_at, last_outcome) "
+                "VALUES (?, ?, ?) "
+                "ON CONFLICT(canonical_domain) DO UPDATE SET "
+                "last_enriched_at=excluded.last_enriched_at, last_outcome=excluded.last_outcome",
+                (result.canonical_domain, result.updated_at, result.outcome.value),
+            )
+
+    def get_results(self, run_id: str) -> list[EnrichmentResult]:
+        rows = self._conn.execute(
+            "SELECT customer_id, input_domain, canonical_domain, outcome, reason, "
+            "attempts, record_json, raw_ref, updated_at FROM results WHERE run_id = ? "
+            "ORDER BY customer_id",
+            (run_id,),
+        ).fetchall()
+        return [self._row_to_result(row) for row in rows]
+
+    def latest_result_for_domain(self, canonical_domain: str) -> EnrichmentResult | None:
+        """Most recent valid/flagged result for this canonical domain, across any run —
+        this is what the cache checks before spending a provider call."""
+        row = self._conn.execute(
+            "SELECT customer_id, input_domain, canonical_domain, outcome, reason, "
+            "attempts, record_json, raw_ref, updated_at FROM results "
+            "WHERE canonical_domain = ? AND outcome IN ('valid', 'flagged') "
+            "ORDER BY updated_at DESC LIMIT 1",
+            (canonical_domain,),
+        ).fetchone()
+        return self._row_to_result(row) if row else None
+
+    @staticmethod
+    def _row_to_result(row: tuple) -> EnrichmentResult:
+        (
+            customer_id,
+            input_domain,
+            canonical_domain,
+            outcome,
+            reason,
+            attempts,
+            record_json,
+            raw_ref,
+            updated_at,
+        ) = row
+        record = json.loads(record_json) if record_json else None
+        return EnrichmentResult(
+            customer_id=customer_id,
+            input_domain=input_domain,
+            canonical_domain=canonical_domain,
+            outcome=outcome,
+            reason=reason,
+            attempts=attempts,
+            record=record,
+            raw_ref=raw_ref,
+            updated_at=updated_at,
+        )
